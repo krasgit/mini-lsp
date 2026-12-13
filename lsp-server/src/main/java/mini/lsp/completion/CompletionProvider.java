@@ -51,7 +51,11 @@ public final class CompletionProvider {
         String prefix = prefix(text, offset);
         String before = text.substring(0, offset);
         int dot = before.lastIndexOf('.');
-        if (dot >= 0) {
+        // Only treat the dot as member access when everything between it and
+        // the caret is the identifier prefix. A dot from an earlier line or
+        // statement must not turn Ctrl+Space type completion into a member
+        // lookup on that stale receiver.
+        if (dot >= 0 && identifierRun(before.substring(dot + 1))) {
             ITypeBinding receiver = receiverType(unit, text, dot);
             if (receiver != null) return members(receiver, prefix);
         }
@@ -210,6 +214,13 @@ public final class CompletionProvider {
         int start = offset;
         while (start > 0 && Character.isJavaIdentifierPart(text.charAt(start - 1))) start--;
         return text.substring(start, offset);
+    }
+
+    private static boolean identifierRun(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (!Character.isJavaIdentifierPart(value.charAt(i))) return false;
+        }
+        return true;
     }
 
     private static boolean startsWith(String value, String prefix) {
