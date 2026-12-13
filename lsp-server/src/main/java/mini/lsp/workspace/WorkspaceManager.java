@@ -23,6 +23,7 @@ import mini.lsp.codeaction.CodeActionProvider;
 import mini.lsp.completion.CompletionProvider;
 import mini.lsp.diagnostics.JdtDiagnostics;
 import mini.lsp.hover.HoverProvider;
+import mini.lsp.lens.CodeLensProvider;
 import mini.lsp.navigation.CallHierarchy;
 import mini.lsp.navigation.Navigator;
 import mini.lsp.signature.SignatureHelpProvider;
@@ -40,6 +41,7 @@ import org.eclipse.lsp4j.CallHierarchyItem;
 import org.eclipse.lsp4j.CallHierarchyOutgoingCall;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionParams;
+import org.eclipse.lsp4j.CodeLens;
 import org.eclipse.lsp4j.Command;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Diagnostic;
@@ -189,6 +191,12 @@ public final class WorkspaceManager {
                 : SemanticTokensProvider.tokens(analysis);
     }
 
+    public synchronized List<CodeLens> codeLenses(String uri) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? List.of()
+                : CodeLensProvider.lenses(analysis, index(), this::analysisFor);
+    }
+
     public synchronized List<CompletionItem> completion(String uri, Position position) {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of() : CompletionProvider.complete(analysis, index(), position);
@@ -329,6 +337,18 @@ public final class WorkspaceManager {
     }
 
     private Analysis analysisFor(Path path) {
+        // An open document may have unsaved edits; cross-file queries must see
+        // that buffer instead of the older file on disk.
+        Path normalized = path.toAbsolutePath().normalize();
+        for (Map.Entry<String, Document> entry : documents.entrySet()) {
+            Document document = entry.getValue();
+            if (document.path() == null || !document.path().equals(normalized)) continue;
+            Analysis cached = analyses.get(entry.getKey());
+            if (cached != null && cached.text().equals(document.text())) return cached;
+            Analysis parsed = parse(document.path(), document.text());
+            analyses.put(entry.getKey(), parsed);
+            return parsed;
+        }
         for (Analysis analysis : analyses.values()) {
             if (analysis.path().equals(path)) return analysis;
         }

@@ -13,6 +13,8 @@ import org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams;
 import org.eclipse.lsp4j.CallHierarchyPrepareParams;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionParams;
+import org.eclipse.lsp4j.CodeLens;
+import org.eclipse.lsp4j.CodeLensParams;
 import org.eclipse.lsp4j.Command;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionList;
@@ -168,6 +170,17 @@ final class LspTextDocumentService implements TextDocumentService {
             return CompletableFuture.completedFuture(workspace.formatting(uri, tabSize, insertSpaces));
         } catch (Throwable error) {
             server.error("formatting failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<? extends CodeLens>> codeLens(CodeLensParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(workspace.codeLenses(uri));
+        } catch (Throwable error) {
+            server.error("code lens failed for " + uri, error);
             return CompletableFuture.completedFuture(List.of());
         }
     }

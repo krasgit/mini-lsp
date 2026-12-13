@@ -31,6 +31,10 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
   членове, методи, параметри, полета и локални променливи, с `static`
   modifier. Клиентът запазва лексерните цветове за коментари, низове и
   ключови думи и наслагва само идентификаторите.
+- **Code lens** — `textDocument/codeLens` връща броя референции за методите
+  и типовете в текущия файл. Всички индексирани файлове се обхождат веднъж
+  и binding-ите се сравняват по JDT key, така че overload-ите и едноименните
+  методи се броят отделно. Конструктори не се показват.
 - **Document symbols** — типове и методи в текущия файл (outline).
 - **Workspace symbols** — търсене на типове в целия workspace; типовете от
   проекта се връщат преди тези от corelib.
@@ -138,6 +142,7 @@ lsp-server/src/main/java/mini/lsp/
   hover/                         hover
   navigation/                    definition, references, call hierarchy
   tokens/                        semantic tokens
+  lens/                          code lens reference counts
   symbols/                       document symbols
   signature/                     signature help
   codeaction/                    quick fixes и organize imports
@@ -149,7 +154,7 @@ lsp-server/src/main/java/mini/lsp/
 ## Ограничения
 
 - Поддържа се само Java (`.java`); други езици се игнорират.
-- Няма code lens или inlay hints.
+- Няма inlay hints.
 - Rename и references работят върху индексираните source файлове; компилирани
   зависимости не се преименуват.
 - Индексът е in-memory и се строи наново при рестарт/инвалидация; за големи

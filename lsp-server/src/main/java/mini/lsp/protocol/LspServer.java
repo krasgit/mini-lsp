@@ -16,6 +16,7 @@ import mini.lsp.workspace.WorkspaceManager;
 import mini.lsp.tokens.SemanticTokensProvider;
 import org.eclipse.lsp4j.CodeActionKind;
 import org.eclipse.lsp4j.CodeActionOptions;
+import org.eclipse.lsp4j.CodeLensOptions;
 import org.eclipse.lsp4j.CompletionOptions;
 import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.InitializeParams;
@@ -82,6 +83,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setDocumentHighlightProvider(true);
         caps.setCallHierarchyProvider(true);
         caps.setDocumentFormattingProvider(true);
+        caps.setCodeLensProvider(new CodeLensOptions(false));
         SemanticTokensWithRegistrationOptions semantic =
                 new SemanticTokensWithRegistrationOptions(SemanticTokensProvider.legend());
         semantic.setFull(true);
