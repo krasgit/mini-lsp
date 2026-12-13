@@ -18,13 +18,18 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
+import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.Modifier;
+import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.StringLiteral;
+import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.TextEdit;
 
 public final class CompletionProvider {
 
@@ -48,6 +53,9 @@ public final class CompletionProvider {
         ASTNode node = AstUtil.nodeAt(unit, offset);
         if (node instanceof Comment || node instanceof StringLiteral) return List.of();
 
+        ITypeBinding contextType = AstUtil.enclosingType(node);
+        String contextPackage = packageName(unit);
+
         String prefix = prefix(text, offset);
         String before = text.substring(0, offset);
         int dot = before.lastIndexOf('.');
@@ -56,21 +64,26 @@ public final class CompletionProvider {
         // statement must not turn Ctrl+Space type completion into a member
         // lookup on that stale receiver.
         if (dot >= 0 && identifierRun(before.substring(dot + 1))) {
-            ITypeBinding receiver = receiverType(unit, text, dot);
-            if (receiver != null) return members(receiver, prefix);
+            Receiver receiver = receiver(unit, text, dot);
+            if (receiver != null) {
+                return members(receiver, prefix, contextType, contextPackage);
+            }
         }
-        return general(analysis, index, offset, prefix);
+        return general(analysis, index, offset, prefix, contextType, contextPackage);
     }
 
-    private static List<CompletionItem> members(ITypeBinding receiver, String prefix) {
+    private static List<CompletionItem> members(Receiver receiver, String prefix,
+                                                ITypeBinding contextType, String contextPackage) {
         List<CompletionItem> items = new ArrayList<>();
         Set<String> visited = new LinkedHashSet<>();
         Set<String> seen = new LinkedHashSet<>();
-        collectMembers(receiver, receiver, prefix, visited, seen, items);
+        collectMembers(receiver.type(), receiver.typeName(), prefix,
+                contextType, contextPackage, visited, seen, items);
         return items;
     }
 
-    private static void collectMembers(ITypeBinding root, ITypeBinding type, String prefix,
+    private static void collectMembers(ITypeBinding type, boolean staticOnly, String prefix,
+                                       ITypeBinding contextType, String contextPackage,
                                        Set<String> visited, Set<String> seen, List<CompletionItem> items) {
         if (type == null) return;
         String qualified = AstUtil.qualifiedTypeName(type);
@@ -78,7 +91,9 @@ public final class CompletionProvider {
 
         for (IMethodBinding method : type.getDeclaredMethods()) {
             if (method.isConstructor()) continue;
-            if (type != root && Modifier.isPrivate(method.getModifiers())) continue;
+            int modifiers = method.getModifiers();
+            if (staticOnly && !Modifier.isStatic(modifiers)) continue;
+            if (!accessible(modifiers, method.getDeclaringClass(), contextType, contextPackage)) continue;
             if (!startsWith(method.getName(), prefix)) continue;
 
             StringBuilder label = new StringBuilder(method.getName()).append('(');
@@ -96,31 +111,51 @@ public final class CompletionProvider {
             item.setDetail(AstUtil.typeName(method.getReturnType()) + " - "
                     + AstUtil.qualifiedTypeName(method.getDeclaringClass()));
             item.setInsertText(parameters.length == 0 ? method.getName() + "()" : method.getName() + "(");
-            item.setSortText("0" + method.getName());
+            item.setSortText((Modifier.isStatic(modifiers) ? "0" : "1") + method.getName());
             items.add(item);
         }
 
         for (IVariableBinding field : type.getDeclaredFields()) {
+            int modifiers = field.getModifiers();
+            if (staticOnly && !Modifier.isStatic(modifiers)) continue;
+            if (!accessible(modifiers, field.getDeclaringClass(), contextType, contextPackage)) continue;
             if (!startsWith(field.getName(), prefix)) continue;
             String key = "f:" + field.getName();
             if (!seen.add(key)) continue;
             CompletionItem item = new CompletionItem(field.getName());
-            item.setKind(Modifier.isFinal(field.getModifiers()) && Modifier.isStatic(field.getModifiers())
+            item.setKind(Modifier.isFinal(modifiers) && Modifier.isStatic(modifiers)
                     ? CompletionItemKind.Constant : CompletionItemKind.Field);
             item.setDetail(AstUtil.typeName(field.getType()));
             item.setInsertText(field.getName());
-            item.setSortText("1" + field.getName());
+            item.setSortText((Modifier.isStatic(modifiers) ? "0" : "1") + field.getName());
             items.add(item);
         }
 
-        collectMembers(root, type.getSuperclass(), prefix, visited, seen, items);
+        if (staticOnly) {
+            for (ITypeBinding nested : type.getDeclaredTypes()) {
+                if (!accessible(nested.getModifiers(), type, contextType, contextPackage)) continue;
+                String name = nested.getName();
+                if (!startsWith(name, prefix) || !seen.add("t:" + name)) continue;
+                CompletionItem item = new CompletionItem(name);
+                item.setKind(CompletionItemKind.Class);
+                item.setDetail(AstUtil.qualifiedTypeName(nested));
+                item.setInsertText(name);
+                item.setSortText("2" + name);
+                items.add(item);
+            }
+        }
+
+        collectMembers(type.getSuperclass(), staticOnly, prefix,
+                contextType, contextPackage, visited, seen, items);
         for (ITypeBinding iface : type.getInterfaces()) {
-            collectMembers(root, iface, prefix, visited, seen, items);
+            collectMembers(iface, staticOnly, prefix,
+                    contextType, contextPackage, visited, seen, items);
         }
     }
 
-    private static List<CompletionItem> general(Analysis analysis, SourceIndex index,
-                                                int offset, String prefix) {
+    private static List<CompletionItem> general(Analysis analysis, SourceIndex index, int offset,
+                                                String prefix, ITypeBinding contextType,
+                                                String contextPackage) {
         List<CompletionItem> items = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
 
@@ -133,22 +168,28 @@ public final class CompletionProvider {
             }
         }
 
+        CompilationUnit unit = analysis.unit();
+        String text = analysis.text();
         for (String type : index.simpleTypeNames()) {
-            if (startsWith(type, prefix) && seen.add("t:" + type)) {
-                CompletionItem item = new CompletionItem(type);
-                item.setKind(CompletionItemKind.Class);
-                item.setSortText("2" + type);
-                items.add(item);
+            if (!startsWith(type, prefix) || !seen.add("t:" + type)) continue;
+            CompletionItem item = new CompletionItem(type);
+            item.setKind(CompletionItemKind.Class);
+            item.setSortText("2" + type);
+            TextEdit importEdit = importEdit(unit, text, index, type, contextPackage);
+            if (importEdit != null) {
+                item.setDetail(packageName(index, type));
+                item.setAdditionalTextEdits(List.of(importEdit));
             }
+            items.add(item);
         }
 
-        CompilationUnit unit = analysis.unit();
         ASTNode node = AstUtil.nodeAt(unit, offset);
         ITypeBinding enclosing = AstUtil.enclosingType(node);
         if (enclosing != null) {
             Set<String> visited = new LinkedHashSet<>();
             List<CompletionItem> memberItems = new ArrayList<>();
-            collectMembers(enclosing, enclosing, prefix, visited, seen, memberItems);
+            collectMembers(enclosing, false, prefix,
+                    contextType, contextPackage, visited, seen, memberItems);
             items.addAll(memberItems);
         }
 
@@ -196,18 +237,129 @@ public final class CompletionProvider {
         return null;
     }
 
-    private static ITypeBinding receiverType(CompilationUnit unit, String text, int dot) {
+    private record Receiver(ITypeBinding type, boolean typeName) {
+    }
+
+    private static Receiver receiver(CompilationUnit unit, String text, int dot) {
         int probe = dot - 1;
         while (probe >= 0 && Character.isWhitespace(text.charAt(probe))) probe--;
         if (probe < 0) return null;
 
         ASTNode node = AstUtil.nodeAt(unit, probe);
         IBinding binding = AstUtil.binding(node);
-        if (binding instanceof IVariableBinding variable) return variable.getType();
-        if (binding instanceof IMethodBinding method) return method.getReturnType();
-        if (binding instanceof ITypeBinding type) return type;
-        if (node instanceof Expression expression) return expression.resolveTypeBinding();
+        if (binding instanceof IVariableBinding variable) return new Receiver(variable.getType(), false);
+        if (binding instanceof IMethodBinding method) return new Receiver(method.getReturnType(), false);
+        if (binding instanceof ITypeBinding type) {
+            boolean typeName = node instanceof Name || node instanceof Type;
+            return new Receiver(type, typeName);
+        }
+        if (node instanceof Expression expression) {
+            return new Receiver(expression.resolveTypeBinding(), false);
+        }
         return null;
+    }
+
+    private static String packageName(CompilationUnit unit) {
+        return unit.getPackage() == null ? "" : unit.getPackage().getName().getFullyQualifiedName();
+    }
+
+    private static String packageName(ITypeBinding type) {
+        if (type == null || type.getPackage() == null) return "";
+        String name = type.getPackage().getName();
+        return name == null ? "" : name;
+    }
+
+    private static boolean accessible(int modifiers, ITypeBinding declaring,
+                                      ITypeBinding contextType, String contextPackage) {
+        if (Modifier.isPublic(modifiers)) return true;
+        String owner = packageName(declaring);
+        if (Modifier.isPrivate(modifiers)) {
+            return contextType != null && sameType(declaring, contextType);
+        }
+        if (Modifier.isProtected(modifiers)) {
+            return owner.equals(contextPackage) || isSubtype(contextType, declaring);
+        }
+        return owner.equals(contextPackage);
+    }
+
+    private static boolean sameType(ITypeBinding a, ITypeBinding b) {
+        if (a == null || b == null) return false;
+        return AstUtil.qualifiedTypeName(a).equals(AstUtil.qualifiedTypeName(b));
+    }
+
+    private static boolean isSubtype(ITypeBinding candidate, ITypeBinding ancestor) {
+        if (candidate == null || ancestor == null) return false;
+        return isSubtype(candidate, AstUtil.qualifiedTypeName(ancestor), new LinkedHashSet<>());
+    }
+
+    private static boolean isSubtype(ITypeBinding type, String target, Set<String> visited) {
+        if (type == null) return false;
+        if (!visited.add(AstUtil.qualifiedTypeName(type))) return false;
+        if (AstUtil.qualifiedTypeName(type).equals(target)) return true;
+        if (isSubtype(type.getSuperclass(), target, visited)) return true;
+        for (ITypeBinding iface : type.getInterfaces()) {
+            if (isSubtype(iface, target, visited)) return true;
+        }
+        return false;
+    }
+
+    private static String packageName(SourceIndex index, String simpleName) {
+        for (SourceIndex.TypeLocation location : index.typesBySimpleName(simpleName)) {
+            return packageOf(location.qualifiedName());
+        }
+        return "";
+    }
+
+    private static String packageOf(String qualifiedName) {
+        int dot = qualifiedName.lastIndexOf('.');
+        return dot < 0 ? "" : qualifiedName.substring(0, dot);
+    }
+
+    private static TextEdit importEdit(CompilationUnit unit, String text, SourceIndex index,
+                                       String simpleName, String contextPackage) {
+        SourceIndex.TypeLocation chosen = null;
+        String chosenPackage = "";
+        for (SourceIndex.TypeLocation location : index.typesBySimpleName(simpleName)) {
+            String candidatePackage = packageOf(location.qualifiedName());
+            if (candidatePackage.isEmpty() || candidatePackage.equals("java.lang")
+                    || candidatePackage.equals(contextPackage)) {
+                continue;
+            }
+            chosen = location;
+            chosenPackage = candidatePackage;
+            break;
+        }
+        if (chosen == null) return null;
+        if (alreadyImported(unit, chosen.qualifiedName(), chosenPackage)) return null;
+
+        String newline = text.contains("\r\n") ? "\r\n" : "\n";
+        int offset = importInsertOffset(unit, text);
+        String inserted = offset > 0
+                ? newline + "import " + chosen.qualifiedName() + ";"
+                : "import " + chosen.qualifiedName() + ";" + newline + newline;
+        return new TextEdit(range(unit, offset), inserted);
+    }
+
+    private static boolean alreadyImported(CompilationUnit unit, String qualifiedName, String packageName) {
+        for (Object item : unit.imports()) {
+            if (!(item instanceof ImportDeclaration declaration)) continue;
+            String name = declaration.getName().getFullyQualifiedName();
+            if (name.equals(qualifiedName)) return true;
+            if (declaration.isOnDemand() && name.equals(packageName)) return true;
+        }
+        return false;
+    }
+
+    private static int importInsertOffset(CompilationUnit unit, String text) {
+        if (unit.getPackage() == null) return 0;
+        int end = unit.getPackage().getStartPosition() + unit.getPackage().getLength();
+        int semicolon = text.indexOf(';', Math.max(0, end));
+        return semicolon >= 0 ? semicolon + 1 : Math.max(0, end);
+    }
+
+    private static Range range(CompilationUnit unit, int offset) {
+        Position position = AstUtil.position(unit, offset);
+        return new Range(position, position);
     }
 
     private static String prefix(String text, int offset) {

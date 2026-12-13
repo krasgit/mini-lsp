@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 import com.google.gson.JsonArray;
@@ -50,10 +51,10 @@ public final class WorkspaceManager {
     private final Map<String, Document> documents = new LinkedHashMap<>();
     private final Map<String, Analysis> analyses = new HashMap<>();
     private Path root;
-    private SourceIndex index;
-    private Path corelib;
-    private List<Path> sourcepath = List.of();
-    private List<Path> classpath = List.of();
+    private volatile CompletableFuture<SourceIndex> indexFuture;
+    private volatile Path corelib;
+    private volatile List<Path> sourcepath = List.of();
+    private volatile List<Path> classpath = List.of();
 
     public synchronized void configure(Path root, Object options) {
         this.root = root.toAbsolutePath().normalize();
@@ -64,6 +65,12 @@ public final class WorkspaceManager {
         this.sourcepath = discoverSourceRoots(this.root, settings);
         List<Path> configuredClasspath = configuredPaths(this.root, settings, "classpath");
         this.classpath = configuredClasspath.isEmpty() ? vendoredJars(this.root) : configuredClasspath;
+
+        // Build the symbol index once, off the request path. It is derived from
+        // files on disk, so typing must not invalidate it.
+        Path core = this.corelib;
+        List<Path> roots = this.sourcepath;
+        this.indexFuture = CompletableFuture.supplyAsync(() -> SourceIndex.build(core, roots));
     }
 
     public synchronized Path root() {
@@ -95,9 +102,27 @@ public final class WorkspaceManager {
         return d == null ? "" : d.text();
     }
 
-    public synchronized List<Diagnostic> diagnostics(String uri) {
-        Analysis analysis = analysis(uri);
-        return analysis == null ? List.of() : JdtDiagnostics.analyze(analysis.unit(), analysis.text());
+    public List<Diagnostic> diagnostics(String uri) {
+        Document document;
+        synchronized (this) {
+            document = documents.get(uri);
+        }
+        if (document == null || document.path() == null
+                || !document.path().toString().endsWith(".java")) {
+            return List.of();
+        }
+        // Parse outside the manager monitor so a slow diagnostic run does not
+        // block typing or completion on the LSP message loop.
+        String source = document.text();
+        try {
+            ASTParser parser = JdtEnvironment.parser(corelib, sourcepath, classpath,
+                    document.path().toString());
+            parser.setSource(source.toCharArray());
+            CompilationUnit unit = (CompilationUnit) parser.createAST(null);
+            return JdtDiagnostics.analyze(unit, source);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     public synchronized List<Location> definition(String uri, Position position) {
@@ -185,8 +210,17 @@ public final class WorkspaceManager {
     }
 
     private synchronized SourceIndex index() {
-        if (index == null) index = SourceIndex.build(corelib, sourcepath);
-        return index;
+        CompletableFuture<SourceIndex> future = indexFuture;
+        if (future != null) {
+            try {
+                return future.join();
+            } catch (RuntimeException e) {
+                indexFuture = null;
+            }
+        }
+        SourceIndex built = SourceIndex.build(corelib, sourcepath);
+        indexFuture = CompletableFuture.completedFuture(built);
+        return built;
     }
 
     private synchronized Analysis analysis(String uri) {
@@ -221,7 +255,13 @@ public final class WorkspaceManager {
 
     private void invalidate() {
         analyses.clear();
-        index = null;
+    }
+
+    /** Rebuild the on-disk symbol index after files were created or deleted. */
+    public synchronized void invalidateIndex() {
+        Path core = corelib;
+        List<Path> roots = sourcepath;
+        indexFuture = CompletableFuture.supplyAsync(() -> SourceIndex.build(core, roots));
     }
 
     private static Path uri(String uri) {

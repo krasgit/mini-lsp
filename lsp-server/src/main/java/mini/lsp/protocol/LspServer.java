@@ -3,7 +3,14 @@ package mini.lsp.protocol;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 import mini.lsp.workspace.WorkspaceManager;
 import org.eclipse.lsp4j.CodeActionKind;
@@ -32,6 +39,13 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
     private final WorkspaceManager workspace = new WorkspaceManager();
     private final TextDocumentService textDocuments = new LspTextDocumentService(this, workspace);
     private final WorkspaceService workspaceService = new LspWorkspaceService();
+    private final ScheduledExecutorService diagnosticsExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "mini-lsp-diagnostics");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Map<String, ScheduledFuture<?>> pendingPublish = new ConcurrentHashMap<>();
+    private final Map<String, List<Diagnostic>> published = new ConcurrentHashMap<>();
     private volatile LanguageClient client;
     private volatile boolean shutdown;
 
@@ -60,7 +74,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setCodeActionProvider(new CodeActionOptions(List.of(CodeActionKind.QuickFix)));
         caps.setRenameProvider(new RenameOptions(true));
 
-        ServerInfo info = new ServerInfo("mini-lsp", "0.1.0");
+        ServerInfo info = new ServerInfo("mini-lsp", "2.0.0");
         return CompletableFuture.completedFuture(new InitializeResult(caps, info));
     }
 
@@ -72,6 +86,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
     @Override
     public CompletableFuture<Object> shutdown() {
         shutdown = true;
+        diagnosticsExecutor.shutdownNow();
         return CompletableFuture.completedFuture(null);
     }
 
@@ -111,12 +126,28 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
     }
 
     void close(String uri) {
+        ScheduledFuture<?> pending = pendingPublish.remove(uri);
+        if (pending != null) pending.cancel(false);
+        published.remove(uri);
         workspace.close(uri);
         LanguageClient c = client;
         if (c != null) c.publishDiagnostics(new PublishDiagnosticsParams(uri, List.of()));
     }
 
     private void publish(String uri) {
+        if (client == null) return;
+        ScheduledFuture<?> previous = pendingPublish.remove(uri);
+        if (previous != null) previous.cancel(false);
+        try {
+            pendingPublish.put(uri, diagnosticsExecutor.schedule(
+                    () -> flushDiagnostics(uri), 180, TimeUnit.MILLISECONDS));
+        } catch (RuntimeException e) {
+            // Executor already shut down; drop the update.
+        }
+    }
+
+    private void flushDiagnostics(String uri) {
+        pendingPublish.remove(uri);
         LanguageClient c = client;
         if (c == null) return;
         List<Diagnostic> diagnostics;
@@ -126,6 +157,8 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
             diagnostics = List.of();
             log("analysis failed for " + uri + ": " + t);
         }
+        if (Objects.equals(published.get(uri), diagnostics)) return;
+        published.put(uri, diagnostics);
         c.publishDiagnostics(new PublishDiagnosticsParams(uri, diagnostics));
     }
 
