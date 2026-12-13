@@ -26,9 +26,15 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
 - **Workspace symbols** — търсене на типове в целия workspace; типовете от
   проекта се връщат преди тези от corelib.
 - **Signature help** — подписи с активен параметър при `(` и `,`.
+- **Document highlight** — всички употреби на символа под курсора в текущия
+  файл, с отделен вид за четене и запис.
 - **Import completion** — в `import ` ред се предлагат пакети и типове
   (`import java.util.Arr` → `java.util.ArrayList`) с text edit, който заменя
   написаното.
+- **Formatting** — `textDocument/formatting` през JDT formatter-а, който
+  вече е в ECJ зависимостта. Приема `tabSize`/`insertSpaces` от клиента.
+- **Organize imports** — source action `source.organizeImports`: сортира
+  импортите и маха тези, които ECJ е маркирал като неизползвани.
 - **Quick fixes** (`quickfix`):
   - добавяне на липсващ import (вкл. типове от workspace-а);
   - създаване на липсващ метод/конструктор/поле, getter/setter;
@@ -124,7 +130,8 @@ lsp-server/src/main/java/mini/lsp/
   navigation/                    definition и references
   symbols/                       document symbols
   signature/                     signature help
-  codeaction/                    quick fixes
+  codeaction/                    quick fixes и organize imports
+  format/                        JDT formatter -> LSP text edits
   diagnostics/                   ECJ problem -> LSP diagnostic
   workspace/SourceIndex.java     типове по име, файлове, corelib
 ```
@@ -132,7 +139,7 @@ lsp-server/src/main/java/mini/lsp/
 ## Ограничения
 
 - Поддържа се само Java (`.java`); други езици се игнорират.
-- Няма formatting, semantic tokens, code lens или inlay hints.
+- Няма semantic tokens, code lens или inlay hints.
 - Rename и references работят върху индексираните source файлове; компилирани
   зависимости не се преименуват.
 - Индексът е in-memory и се строи наново при рестарт/инвалидация; за големи

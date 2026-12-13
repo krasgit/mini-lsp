@@ -16,6 +16,9 @@ import org.eclipse.lsp4j.DidChangeTextDocumentParams;
 import org.eclipse.lsp4j.DidCloseTextDocumentParams;
 import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DidSaveTextDocumentParams;
+import org.eclipse.lsp4j.DocumentFormattingParams;
+import org.eclipse.lsp4j.DocumentHighlight;
+import org.eclipse.lsp4j.DocumentHighlightParams;
 import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.DocumentSymbolParams;
 import org.eclipse.lsp4j.Hover;
@@ -31,6 +34,7 @@ import org.eclipse.lsp4j.RenameParams;
 import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.SymbolInformation;
+import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -106,6 +110,34 @@ final class LspTextDocumentService implements TextDocumentService {
         } catch (Throwable error) {
             server.error("hover failed for " + uri, error);
             return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<? extends TextEdit>> formatting(DocumentFormattingParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            int tabSize = 4;
+            boolean insertSpaces = true;
+            if (params.getOptions() != null) {
+                if (params.getOptions().getTabSize() > 0) tabSize = params.getOptions().getTabSize();
+                insertSpaces = Boolean.TRUE.equals(params.getOptions().isInsertSpaces());
+            }
+            return CompletableFuture.completedFuture(workspace.formatting(uri, tabSize, insertSpaces));
+        } catch (Throwable error) {
+            server.error("formatting failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<? extends DocumentHighlight>> documentHighlight(DocumentHighlightParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(workspace.highlights(uri, params.getPosition()));
+        } catch (Throwable error) {
+            server.error("document highlight failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
         }
     }
 

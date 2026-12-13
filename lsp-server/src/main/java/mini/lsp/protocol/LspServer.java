@@ -72,10 +72,13 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setHoverProvider(true);
         caps.setDocumentSymbolProvider(true);
         caps.setCompletionProvider(new CompletionOptions(false, List.of(".", ":")));
-        caps.setCodeActionProvider(new CodeActionOptions(List.of(CodeActionKind.QuickFix)));
+        caps.setCodeActionProvider(new CodeActionOptions(List.of(
+                CodeActionKind.QuickFix, CodeActionKind.SourceOrganizeImports)));
         caps.setRenameProvider(new RenameOptions(true));
         caps.setSignatureHelpProvider(new SignatureHelpOptions(List.of("(", ",")));
         caps.setWorkspaceSymbolProvider(true);
+        caps.setDocumentHighlightProvider(true);
+        caps.setDocumentFormattingProvider(true);
 
         ServerInfo info = new ServerInfo("mini-lsp", "2.0.0");
         return CompletableFuture.completedFuture(new InitializeResult(caps, info));

@@ -146,6 +146,17 @@ public final class WorkspaceManager {
         return analysis == null ? null : HoverProvider.hover(analysis, position);
     }
 
+    public synchronized List<org.eclipse.lsp4j.DocumentHighlight> highlights(String uri, Position position) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? List.of() : Navigator.highlights(analysis, position);
+    }
+
+    public synchronized List<TextEdit> formatting(String uri, int tabSize, boolean insertSpaces) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? List.of()
+                : mini.lsp.format.FormattingProvider.format(analysis, tabSize, insertSpaces);
+    }
+
     public synchronized List<DocumentSymbol> symbols(String uri) {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of() : DocumentSymbols.symbols(analysis);
@@ -207,6 +218,11 @@ public final class WorkspaceManager {
         if (analysis == null) return List.of();
         List<Diagnostic> diagnostics = params.getContext() == null
                 ? List.of() : params.getContext().getDiagnostics();
+        List<String> only = params.getContext() == null ? null : params.getContext().getOnly();
+        if (only != null && only.contains(org.eclipse.lsp4j.CodeActionKind.SourceOrganizeImports)) {
+            CodeAction organize = CodeActionProvider.organizeImports(analysis, diagnostics);
+            return organize == null ? List.of() : List.of(Either.forRight(organize));
+        }
         List<CodeAction> actions = CodeActionProvider.actions(
                 analysis, index(), params.getRange(), diagnostics, this::analysisFor);
         List<Either<Command, CodeAction>> out = new ArrayList<>(actions.size());

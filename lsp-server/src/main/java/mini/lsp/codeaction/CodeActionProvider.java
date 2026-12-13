@@ -177,6 +177,49 @@ public final class CodeActionProvider {
         return new ArrayList<>(actions.values());
     }
 
+    /** Sort and deduplicate imports, dropping the ones ECJ reported as unused. */
+    public static CodeAction organizeImports(Analysis current, List<Diagnostic> diagnostics) {
+        CompilationUnit unit = current.unit();
+        List<?> imports = unit.imports();
+        if (imports.isEmpty()) return null;
+
+        Set<Integer> unusedLines = new LinkedHashSet<>();
+        if (diagnostics != null) {
+            for (Diagnostic diagnostic : diagnostics) {
+                if (code(diagnostic) != IProblem.UnusedImport) continue;
+                if (diagnostic.getRange() != null) unusedLines.add(diagnostic.getRange().getStart().getLine());
+            }
+        }
+
+        int start = -1;
+        int end = -1;
+        List<String> lines = new ArrayList<>();
+        for (Object item : imports) {
+            ImportDeclaration declaration = (ImportDeclaration) item;
+            int line = unit.getLineNumber(declaration.getStartPosition()) - 1;
+            if (start < 0) start = declaration.getStartPosition();
+            end = declaration.getStartPosition() + declaration.getLength();
+            if (unusedLines.contains(line)) continue;
+            String name = declaration.getName().getFullyQualifiedName();
+            String text = declaration.isStatic()
+                    ? "import static " + name + ";" : "import " + name + ";";
+            if (!lines.contains(text)) lines.add(text);
+        }
+        if (start < 0 || end <= start) return null;
+
+        String existing = current.text().substring(start, end);
+        if (existing.contains("//") || existing.contains("/*")) return null;
+
+        lines.sort(String::compareTo);
+        String replacement = String.join("\n", lines);
+        if (existing.equals(replacement) || replacement.isBlank()) return null;
+
+        TextEdit edit = new TextEdit(range(current, start, end), replacement);
+        CodeAction action = action("Organize imports", current.path(), List.of(edit));
+        action.setKind(CodeActionKind.SourceOrganizeImports);
+        return action;
+    }
+
     private static List<Diagnostic> relevantDiagnostics(CompilationUnit unit, String text,
                                                          Range requested, List<Diagnostic> diagnostics) {
         List<Diagnostic> relevant = new ArrayList<>();

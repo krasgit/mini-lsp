@@ -22,10 +22,13 @@ import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.TypeParameter;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.lsp4j.DocumentHighlight;
+import org.eclipse.lsp4j.DocumentHighlightKind;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -44,8 +47,7 @@ public final class Navigator {
     }
 
     public static List<Location> references(Analysis current, SourceIndex index, Position position,
-                                            boolean includeDeclaration, Function<Path, Analysis> parser) {
-        ASTNode node = AstUtil.nodeAt(current.unit(), position, current.text().length());
+                                            boolean includeDeclaration, Function<Path, Analysis> parser) {        ASTNode node = AstUtil.nodeAt(current.unit(), position, current.text().length());
         IBinding target = AstUtil.binding(node);
         if (target == null || target.getKey() == null || target.getName() == null) return List.of();
 
@@ -97,6 +99,61 @@ public final class Navigator {
             });
         }
         return locations;
+    }
+
+    /** Occurrences of the symbol under the cursor, scoped to the current file. */
+    public static List<DocumentHighlight> highlights(Analysis current, Position position) {
+        ASTNode node = AstUtil.nodeAt(current.unit(), position, current.text().length());
+        IBinding target = AstUtil.binding(node);
+        if (target == null || target.getKey() == null || target.getName() == null) return List.of();
+
+        String key = target.getKey();
+        String name = target.getName();
+        CompilationUnit unit = current.unit();
+        List<DocumentHighlight> out = new ArrayList<>();
+        unit.accept(new ASTVisitor() {
+            @Override
+            public boolean visit(SimpleName candidate) {
+                if (!name.equals(candidate.getIdentifier())) return true;
+                if (AstUtil.isPackage(candidate)) return true;
+                IBinding found = candidate.resolveBinding();
+                if (found == null) found = AstUtil.binding(candidate);
+                if (found == null || !key.equals(found.getKey())) return true;
+                DocumentHighlightKind kind = isWrite(candidate)
+                        ? DocumentHighlightKind.Write : DocumentHighlightKind.Read;
+                out.add(new DocumentHighlight(
+                        AstUtil.range(unit, candidate, current.text().length()), kind));
+                return true;
+            }
+        });
+        return out;
+    }
+
+    private static boolean isWrite(SimpleName name) {
+        ASTNode node = name;
+        ASTNode parent = node.getParent();
+        while (parent instanceof QualifiedName
+                || parent instanceof org.eclipse.jdt.core.dom.FieldAccess
+                || parent instanceof org.eclipse.jdt.core.dom.ArrayAccess
+                || parent instanceof org.eclipse.jdt.core.dom.ParenthesizedExpression) {
+            node = parent;
+            parent = parent.getParent();
+        }
+        if (parent instanceof org.eclipse.jdt.core.dom.Assignment assignment
+                && assignment.getLeftHandSide() == node) {
+            return true;
+        }
+        if (parent instanceof org.eclipse.jdt.core.dom.PrefixExpression prefix
+                && (prefix.getOperator() == org.eclipse.jdt.core.dom.PrefixExpression.Operator.INCREMENT
+                || prefix.getOperator() == org.eclipse.jdt.core.dom.PrefixExpression.Operator.DECREMENT)) {
+            return true;
+        }
+        if (parent instanceof org.eclipse.jdt.core.dom.PostfixExpression postfix
+                && (postfix.getOperator() == org.eclipse.jdt.core.dom.PostfixExpression.Operator.INCREMENT
+                || postfix.getOperator() == org.eclipse.jdt.core.dom.PostfixExpression.Operator.DECREMENT)) {
+            return true;
+        }
+        return parent instanceof VariableDeclarationFragment fragment && fragment.getName() == name;
     }
 
     private static Location declaration(Analysis current, SourceIndex index,
