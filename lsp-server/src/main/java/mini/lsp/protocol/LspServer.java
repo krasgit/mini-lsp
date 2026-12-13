@@ -84,6 +84,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setCallHierarchyProvider(true);
         caps.setDocumentFormattingProvider(true);
         caps.setCodeLensProvider(new CodeLensOptions(false));
+        caps.setInlayHintProvider(true);
         SemanticTokensWithRegistrationOptions semantic =
                 new SemanticTokensWithRegistrationOptions(SemanticTokensProvider.legend());
         semantic.setFull(true);

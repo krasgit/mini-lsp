@@ -31,6 +31,8 @@ import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.DocumentSymbolParams;
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.HoverParams;
+import org.eclipse.lsp4j.InlayHint;
+import org.eclipse.lsp4j.InlayHintParams;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.LocationLink;
 import org.eclipse.lsp4j.PrepareRenameDefaultBehavior;
@@ -108,6 +110,18 @@ final class LspTextDocumentService implements TextDocumentService {
                     workspace.references(uri, params.getPosition(), include));
         } catch (Throwable error) {
             server.error("references failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<InlayHint>> inlayHint(InlayHintParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(
+                    workspace.inlayHints(uri, params.getRange()));
+        } catch (Throwable error) {
+            server.error("inlay hints failed for " + uri, error);
             return CompletableFuture.completedFuture(List.of());
         }
     }

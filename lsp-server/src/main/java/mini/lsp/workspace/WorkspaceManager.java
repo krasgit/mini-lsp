@@ -23,6 +23,7 @@ import mini.lsp.codeaction.CodeActionProvider;
 import mini.lsp.completion.CompletionProvider;
 import mini.lsp.diagnostics.JdtDiagnostics;
 import mini.lsp.hover.HoverProvider;
+import mini.lsp.hints.InlayHintProvider;
 import mini.lsp.lens.CodeLensProvider;
 import mini.lsp.navigation.CallHierarchy;
 import mini.lsp.navigation.Navigator;
@@ -47,6 +48,7 @@ import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.Hover;
+import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -195,6 +197,26 @@ public final class WorkspaceManager {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of()
                 : CodeLensProvider.lenses(analysis, index(), this::analysisFor);
+    }
+
+    public synchronized List<InlayHint> inlayHints(String uri, Range range) {
+        Analysis analysis = analysis(uri);
+        if (analysis == null) return List.of();
+        List<InlayHint> hints = InlayHintProvider.hints(analysis);
+        if (range == null || range.getStart() == null || range.getEnd() == null) return hints;
+        List<InlayHint> out = new ArrayList<>(hints.size());
+        for (InlayHint hint : hints) {
+            Position position = hint.getPosition();
+            if (compare(position, range.getStart()) < 0) continue;
+            if (compare(position, range.getEnd()) > 0) continue;
+            out.add(hint);
+        }
+        return out;
+    }
+
+    private static int compare(Position left, Position right) {
+        if (left.getLine() != right.getLine()) return Integer.compare(left.getLine(), right.getLine());
+        return Integer.compare(left.getCharacter(), right.getCharacter());
     }
 
     public synchronized List<CompletionItem> completion(String uri, Position position) {

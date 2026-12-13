@@ -35,6 +35,10 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
   и типовете в текущия файл. Всички индексирани файлове се обхождат веднъж
   и binding-ите се сравняват по JDT key, така че overload-ите и едноименните
   методи се броят отделно. Конструктори не се показват.
+- **Inlay hints** — `textDocument/inlayHint` връща имената на параметрите при
+  извиквания на методи и конструктори, включително varargs. Имената идват от
+  JDT binding-а на декларацията, а аргумент, чието име съвпада с параметъра,
+  се пропуска. Заявеният range се спазва.
 - **Document symbols** — типове и методи в текущия файл (outline).
 - **Workspace symbols** — търсене на типове в целия workspace; типовете от
   проекта се връщат преди тези от corelib.
@@ -143,6 +147,7 @@ lsp-server/src/main/java/mini/lsp/
   navigation/                    definition, references, call hierarchy
   tokens/                        semantic tokens
   lens/                          code lens reference counts
+  hints/                         parameter-name inlay hints
   symbols/                       document symbols
   signature/                     signature help
   codeaction/                    quick fixes и organize imports
@@ -154,7 +159,7 @@ lsp-server/src/main/java/mini/lsp/
 ## Ограничения
 
 - Поддържа се само Java (`.java`); други езици се игнорират.
-- Няма inlay hints.
+- Inlay hints показват само имена на параметри; няма изведени типове.
 - Rename и references работят върху индексираните source файлове; компилирани
   зависимости не се преименуват.
 - Индексът е in-memory и се строи наново при рестарт/инвалидация; за големи
