@@ -37,6 +37,8 @@ import org.eclipse.lsp4j.PrepareRenameResult;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ReferenceParams;
 import org.eclipse.lsp4j.RenameParams;
+import org.eclipse.lsp4j.SemanticTokens;
+import org.eclipse.lsp4j.SemanticTokensParams;
 import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.SymbolInformation;
@@ -171,13 +173,23 @@ final class LspTextDocumentService implements TextDocumentService {
     }
 
     @Override
-    public CompletableFuture<List<? extends DocumentHighlight>> documentHighlight(DocumentHighlightParams params) {
-        String uri = params.getTextDocument().getUri();
+    public CompletableFuture<List<? extends DocumentHighlight>> documentHighlight(DocumentHighlightParams params) {        String uri = params.getTextDocument().getUri();
         try {
             return CompletableFuture.completedFuture(workspace.highlights(uri, params.getPosition()));
         } catch (Throwable error) {
             server.error("document highlight failed for " + uri, error);
             return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<SemanticTokens> semanticTokensFull(SemanticTokensParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(workspace.semanticTokens(uri));
+        } catch (Throwable error) {
+            server.error("semantic tokens failed for " + uri, error);
+            return CompletableFuture.completedFuture(new SemanticTokens(List.of()));
         }
     }
 

@@ -13,6 +13,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 import mini.lsp.workspace.WorkspaceManager;
+import mini.lsp.tokens.SemanticTokensProvider;
 import org.eclipse.lsp4j.CodeActionKind;
 import org.eclipse.lsp4j.CodeActionOptions;
 import org.eclipse.lsp4j.CompletionOptions;
@@ -23,6 +24,7 @@ import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.MessageType;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.RenameOptions;
+import org.eclipse.lsp4j.SemanticTokensWithRegistrationOptions;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.ServerInfo;
 import org.eclipse.lsp4j.SignatureHelpOptions;
@@ -80,6 +82,11 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setDocumentHighlightProvider(true);
         caps.setCallHierarchyProvider(true);
         caps.setDocumentFormattingProvider(true);
+        SemanticTokensWithRegistrationOptions semantic =
+                new SemanticTokensWithRegistrationOptions(SemanticTokensProvider.legend());
+        semantic.setFull(true);
+        semantic.setRange(false);
+        caps.setSemanticTokensProvider(semantic);
 
         ServerInfo info = new ServerInfo("mini-lsp", "2.0.0");
         return CompletableFuture.completedFuture(new InitializeResult(caps, info));

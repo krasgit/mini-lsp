@@ -27,6 +27,7 @@ import mini.lsp.navigation.CallHierarchy;
 import mini.lsp.navigation.Navigator;
 import mini.lsp.signature.SignatureHelpProvider;
 import mini.lsp.symbols.DocumentSymbols;
+import mini.lsp.tokens.SemanticTokensProvider;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTParser;
 import org.eclipse.jdt.core.dom.CompilationUnit;
@@ -47,6 +48,7 @@ import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.SemanticTokens;
 import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.SymbolKind;
@@ -178,6 +180,13 @@ public final class WorkspaceManager {
     public synchronized List<DocumentSymbol> symbols(String uri) {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of() : DocumentSymbols.symbols(analysis);
+    }
+
+    public synchronized SemanticTokens semanticTokens(String uri) {
+        Analysis analysis = analysis(uri);
+        return analysis == null
+                ? new SemanticTokens(List.of())
+                : SemanticTokensProvider.tokens(analysis);
     }
 
     public synchronized List<CompletionItem> completion(String uri, Position position) {

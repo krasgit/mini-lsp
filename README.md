@@ -26,6 +26,11 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
   `callHierarchy/incomingCalls` и `callHierarchy/outgoingCalls` за методи и
   конструктори. Item-ите носят JDT binding key в `data`, така че
   извикванията се сравняват между файловете без повторно резолвване.
+- **Semantic tokens** — `textDocument/semanticTokens/full` връща
+  delta-кодирани токени за типове, класове, интерфейси, enum-и и техните
+  членове, методи, параметри, полета и локални променливи, с `static`
+  modifier. Клиентът запазва лексерните цветове за коментари, низове и
+  ключови думи и наслагва само идентификаторите.
 - **Document symbols** — типове и методи в текущия файл (outline).
 - **Workspace symbols** — търсене на типове в целия workspace; типовете от
   проекта се връщат преди тези от corelib.
@@ -132,6 +137,7 @@ lsp-server/src/main/java/mini/lsp/
   completion/                    completion и import completion
   hover/                         hover
   navigation/                    definition, references, call hierarchy
+  tokens/                        semantic tokens
   symbols/                       document symbols
   signature/                     signature help
   codeaction/                    quick fixes и organize imports
@@ -143,7 +149,7 @@ lsp-server/src/main/java/mini/lsp/
 ## Ограничения
 
 - Поддържа се само Java (`.java`); други езици се игнорират.
-- Няма semantic tokens, code lens или inlay hints.
+- Няма code lens или inlay hints.
 - Rename и references работят върху индексираните source файлове; компилирани
   зависимости не се преименуват.
 - Индексът е in-memory и се строи наново при рестарт/инвалидация; за големи
