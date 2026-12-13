@@ -25,6 +25,7 @@ import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.RenameOptions;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.ServerInfo;
+import org.eclipse.lsp4j.SignatureHelpOptions;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
 import org.eclipse.lsp4j.TextDocumentSyncOptions;
 import org.eclipse.lsp4j.WorkspaceFolder;
@@ -38,7 +39,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
 
     private final WorkspaceManager workspace = new WorkspaceManager();
     private final TextDocumentService textDocuments = new LspTextDocumentService(this, workspace);
-    private final WorkspaceService workspaceService = new LspWorkspaceService();
+    private final WorkspaceService workspaceService = new LspWorkspaceService(workspace);
     private final ScheduledExecutorService diagnosticsExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "mini-lsp-diagnostics");
         thread.setDaemon(true);
@@ -73,6 +74,8 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setCompletionProvider(new CompletionOptions(false, List.of(".", ":")));
         caps.setCodeActionProvider(new CodeActionOptions(List.of(CodeActionKind.QuickFix)));
         caps.setRenameProvider(new RenameOptions(true));
+        caps.setSignatureHelpProvider(new SignatureHelpOptions(List.of("(", ",")));
+        caps.setWorkspaceSymbolProvider(true);
 
         ServerInfo info = new ServerInfo("mini-lsp", "2.0.0");
         return CompletableFuture.completedFuture(new InitializeResult(caps, info));

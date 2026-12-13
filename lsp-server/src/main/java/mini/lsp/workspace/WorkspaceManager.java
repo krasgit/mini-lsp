@@ -24,6 +24,7 @@ import mini.lsp.completion.CompletionProvider;
 import mini.lsp.diagnostics.JdtDiagnostics;
 import mini.lsp.hover.HoverProvider;
 import mini.lsp.navigation.Navigator;
+import mini.lsp.signature.SignatureHelpProvider;
 import mini.lsp.symbols.DocumentSymbols;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTParser;
@@ -42,6 +43,9 @@ import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.SignatureHelp;
+import org.eclipse.lsp4j.SymbolInformation;
+import org.eclipse.lsp4j.SymbolKind;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -150,6 +154,52 @@ public final class WorkspaceManager {
     public synchronized List<CompletionItem> completion(String uri, Position position) {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of() : CompletionProvider.complete(analysis, index(), position);
+    }
+
+    public synchronized SignatureHelp signatureHelp(String uri, Position position) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? null : SignatureHelpProvider.help(analysis, position);
+    }
+
+    public List<SymbolInformation> workspaceSymbols(String query) {
+        String needle = query == null ? "" : query.toLowerCase();
+        SourceIndex index = index();
+        List<SourceIndex.TypeLocation> workspaceTypes = new ArrayList<>();
+        List<SourceIndex.TypeLocation> corelibTypes = new ArrayList<>();
+        for (SourceIndex.TypeLocation location : index.types()) {
+            String qualified = location.qualifiedName();
+            int dot = qualified.lastIndexOf('.');
+            String simple = dot < 0 ? qualified : qualified.substring(dot + 1);
+            if (!needle.isEmpty()
+                    && !qualified.toLowerCase().contains(needle)
+                    && !simple.toLowerCase().contains(needle)) {
+                continue;
+            }
+            (index.isCorelib(location.path()) ? corelibTypes : workspaceTypes).add(location);
+        }
+        workspaceTypes.sort(java.util.Comparator.comparing(SourceIndex.TypeLocation::qualifiedName));
+        corelibTypes.sort(java.util.Comparator.comparing(SourceIndex.TypeLocation::qualifiedName));
+        List<SymbolInformation> out = new ArrayList<>();
+        for (SourceIndex.TypeLocation location : workspaceTypes) {
+            out.add(symbolFor(location));
+            if (out.size() >= 400) break;
+        }
+        for (SourceIndex.TypeLocation location : corelibTypes) {
+            out.add(symbolFor(location));
+            if (out.size() >= 400) break;
+        }
+        return out;
+    }
+
+    private static SymbolInformation symbolFor(SourceIndex.TypeLocation location) {
+        String qualified = location.qualifiedName();
+        int dot = qualified.lastIndexOf('.');
+        String simple = dot < 0 ? qualified : qualified.substring(dot + 1);
+        Range range = new Range(
+                new Position(location.startLine(), location.startColumn()),
+                new Position(location.endLine(), location.endColumn()));
+        return new SymbolInformation(simple, SymbolKind.Class,
+                new Location(location.path().toUri().toString(), range));
     }
 
     public synchronized List<Either<Command, CodeAction>> codeActions(String uri, CodeActionParams params) {

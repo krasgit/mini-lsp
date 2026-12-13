@@ -25,10 +25,12 @@ public final class SourceIndex {
 
     private final Map<String, TypeLocation> types;
     private final List<Path> files;
+    private final Path corelib;
 
-    private SourceIndex(Map<String, TypeLocation> types, List<Path> files) {
+    private SourceIndex(Map<String, TypeLocation> types, List<Path> files, Path corelib) {
         this.types = types;
         this.files = files;
+        this.corelib = corelib == null ? null : corelib.toAbsolutePath().normalize();
     }
 
     public static SourceIndex build(Path corelib, List<Path> roots) {
@@ -54,7 +56,12 @@ public final class SourceIndex {
                 }
             }
         }
-        return new SourceIndex(Map.copyOf(types), List.copyOf(files));
+        return new SourceIndex(Map.copyOf(types), List.copyOf(files), corelib);
+    }
+
+    /** True when the file lives under the read-only corelib root. */
+    public boolean isCorelib(Path file) {
+        return corelib != null && file != null && file.toAbsolutePath().normalize().startsWith(corelib);
     }
 
     public TypeLocation type(String qualifiedName) {
@@ -81,6 +88,26 @@ public final class SourceIndex {
 
     public List<Path> files() {
         return files;
+    }
+
+    /** All indexed type declarations (corelib plus workspace source roots). */
+    public List<TypeLocation> types() {
+        return List.copyOf(types.values());
+    }
+
+    /** Distinct package names derived from the indexed types. */
+    public Set<String> packages() {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String qualified : types.keySet()) {
+            int dot = qualified.lastIndexOf('.');
+            if (dot > 0) out.add(qualified.substring(0, dot));
+        }
+        return out;
+    }
+
+    /** Fully qualified names of all indexed types. */
+    public Set<String> qualifiedTypeNames() {
+        return Set.copyOf(types.keySet());
     }
 
     public Set<String> simpleTypeNames() {

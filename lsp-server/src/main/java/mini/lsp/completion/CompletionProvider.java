@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextEdit;
+import org.eclipse.lsp4j.jsonrpc.messages.Either;
 
 public final class CompletionProvider {
 
@@ -57,6 +58,9 @@ public final class CompletionProvider {
         String contextPackage = packageName(unit);
 
         String prefix = prefix(text, offset);
+        if (importContext(text, offset)) {
+            return importItems(unit, index, text, offset);
+        }
         String before = text.substring(0, offset);
         int dot = before.lastIndexOf('.');
         // Only treat the dot as member access when everything between it and
@@ -366,6 +370,61 @@ public final class CompletionProvider {
         int start = offset;
         while (start > 0 && Character.isJavaIdentifierPart(text.charAt(start - 1))) start--;
         return text.substring(start, offset);
+    }
+
+    private static boolean importContext(String text, int offset) {
+        int lineStart = text.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
+        String line = text.substring(lineStart, offset);
+        String trimmed = line.stripLeading();
+        if (!trimmed.startsWith("import")) return false;
+        String rest = trimmed.substring("import".length());
+        if (!rest.isEmpty() && !Character.isWhitespace(rest.charAt(0))) return false;
+        for (int i = 0; i < rest.length(); i++) {
+            char c = rest.charAt(i);
+            if (Character.isJavaIdentifierPart(c) || c == '.' || c == '*' || Character.isWhitespace(c)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private static List<CompletionItem> importItems(CompilationUnit unit, SourceIndex index,
+                                                    String text, int offset) {
+        int lineStart = text.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
+        String line = text.substring(lineStart, offset);
+        int importAt = line.indexOf("import");
+        int typedAt = importAt + "import".length();
+        while (typedAt < line.length() && Character.isWhitespace(line.charAt(typedAt))) typedAt++;
+        if (line.startsWith("static", typedAt)) {
+            typedAt += "static".length();
+            while (typedAt < line.length() && Character.isWhitespace(line.charAt(typedAt))) typedAt++;
+        }
+        String typed = line.substring(typedAt);
+        int replaceStart = lineStart + typedAt;
+        Range replace = new Range(AstUtil.position(unit, replaceStart), AstUtil.position(unit, offset));
+
+        List<String> candidates = new ArrayList<>();
+        for (String pkg : index.packages()) {
+            if (pkg.startsWith(typed)) candidates.add(pkg);
+        }
+        for (String type : index.qualifiedTypeNames()) {
+            if (type.startsWith(typed)) candidates.add(type);
+        }
+        candidates.sort(String::compareTo);
+
+        List<CompletionItem> items = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String candidate : candidates) {
+            if (!seen.add(candidate)) continue;
+            boolean isType = index.type(candidate) != null;
+            CompletionItem item = new CompletionItem(candidate);
+            item.setKind(isType ? CompletionItemKind.Class : CompletionItemKind.Module);
+            item.setDetail(isType ? "type" : "package");
+            item.setInsertText(candidate);
+            item.setTextEdit(Either.forLeft(new TextEdit(replace, candidate)));
+            items.add(item);
+            if (items.size() >= 200) break;
+        }
+        return items;
     }
 
     private static boolean identifierRun(String value) {

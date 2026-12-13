@@ -28,6 +28,8 @@ import org.eclipse.lsp4j.PrepareRenameResult;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ReferenceParams;
 import org.eclipse.lsp4j.RenameParams;
+import org.eclipse.lsp4j.SignatureHelp;
+import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.WorkspaceEdit;
@@ -167,6 +169,18 @@ final class LspTextDocumentService implements TextDocumentService {
                     workspace.rename(uri, params.getPosition(), params.getNewName()));
         } catch (Throwable error) {
             server.error("rename failed for " + uri, error);
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    @Override
+    public CompletableFuture<SignatureHelp> signatureHelp(SignatureHelpParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(
+                    workspace.signatureHelp(uri, params.getPosition()));
+        } catch (Throwable error) {
+            server.error("signature help failed for " + uri, error);
             return CompletableFuture.completedFuture(null);
         }
     }
