@@ -23,6 +23,7 @@ import mini.lsp.codeaction.CodeActionProvider;
 import mini.lsp.completion.CompletionProvider;
 import mini.lsp.diagnostics.JdtDiagnostics;
 import mini.lsp.hover.HoverProvider;
+import mini.lsp.navigation.CallHierarchy;
 import mini.lsp.navigation.Navigator;
 import mini.lsp.signature.SignatureHelpProvider;
 import mini.lsp.symbols.DocumentSymbols;
@@ -33,6 +34,9 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.IPackageBinding;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.lsp4j.CallHierarchyIncomingCall;
+import org.eclipse.lsp4j.CallHierarchyItem;
+import org.eclipse.lsp4j.CallHierarchyOutgoingCall;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionParams;
 import org.eclipse.lsp4j.Command;
@@ -149,6 +153,20 @@ public final class WorkspaceManager {
     public synchronized List<org.eclipse.lsp4j.DocumentHighlight> highlights(String uri, Position position) {
         Analysis analysis = analysis(uri);
         return analysis == null ? List.of() : Navigator.highlights(analysis, position);
+    }
+
+    public synchronized List<CallHierarchyItem> prepareCallHierarchy(String uri, Position position) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? List.of()
+                : CallHierarchy.prepare(analysis, position, index(), this::analysisFor);
+    }
+
+    public synchronized List<CallHierarchyIncomingCall> incomingCalls(CallHierarchyItem item) {
+        return CallHierarchy.incoming(index(), item, this::analysisFor);
+    }
+
+    public synchronized List<CallHierarchyOutgoingCall> outgoingCalls(CallHierarchyItem item) {
+        return CallHierarchy.outgoing(index(), item, this::analysisFor);
     }
 
     public synchronized List<TextEdit> formatting(String uri, int tabSize, boolean insertSpaces) {

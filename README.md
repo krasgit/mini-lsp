@@ -22,6 +22,10 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
 - **References** — всички употреби на символ, включително в неотворени файлове.
 - **Rename** — `textDocument/prepareRename` + `textDocument/rename` с
   `WorkspaceEdit` върху всички засегнати файлове.
+- **Call hierarchy** — `textDocument/prepareCallHierarchy` плюс
+  `callHierarchy/incomingCalls` и `callHierarchy/outgoingCalls` за методи и
+  конструктори. Item-ите носят JDT binding key в `data`, така че
+  извикванията се сравняват между файловете без повторно резолвване.
 - **Document symbols** — типове и методи в текущия файл (outline).
 - **Workspace symbols** — търсене на типове в целия workspace; типовете от
   проекта се връщат преди тези от corelib.
@@ -127,7 +131,7 @@ lsp-server/src/main/java/mini/lsp/
   workspace/                     documents, index, analysis, diagnostics
   completion/                    completion и import completion
   hover/                         hover
-  navigation/                    definition и references
+  navigation/                    definition, references, call hierarchy
   symbols/                       document symbols
   signature/                     signature help
   codeaction/                    quick fixes и organize imports

@@ -5,6 +5,12 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import mini.lsp.workspace.WorkspaceManager;
+import org.eclipse.lsp4j.CallHierarchyIncomingCall;
+import org.eclipse.lsp4j.CallHierarchyIncomingCallsParams;
+import org.eclipse.lsp4j.CallHierarchyItem;
+import org.eclipse.lsp4j.CallHierarchyOutgoingCall;
+import org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams;
+import org.eclipse.lsp4j.CallHierarchyPrepareParams;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionParams;
 import org.eclipse.lsp4j.Command;
@@ -110,6 +116,40 @@ final class LspTextDocumentService implements TextDocumentService {
         } catch (Throwable error) {
             server.error("hover failed for " + uri, error);
             return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<CallHierarchyItem>> prepareCallHierarchy(CallHierarchyPrepareParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(
+                    workspace.prepareCallHierarchy(uri, params.getPosition()));
+        } catch (Throwable error) {
+            server.error("prepare call hierarchy failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<CallHierarchyIncomingCall>> callHierarchyIncomingCalls(
+            CallHierarchyIncomingCallsParams params) {
+        try {
+            return CompletableFuture.completedFuture(workspace.incomingCalls(params.getItem()));
+        } catch (Throwable error) {
+            server.error("incoming calls failed", error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<CallHierarchyOutgoingCall>> callHierarchyOutgoingCalls(
+            CallHierarchyOutgoingCallsParams params) {
+        try {
+            return CompletableFuture.completedFuture(workspace.outgoingCalls(params.getItem()));
+        } catch (Throwable error) {
+            server.error("outgoing calls failed", error);
+            return CompletableFuture.completedFuture(List.of());
         }
     }
 

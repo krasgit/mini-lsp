@@ -78,6 +78,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setSignatureHelpProvider(new SignatureHelpOptions(List.of("(", ",")));
         caps.setWorkspaceSymbolProvider(true);
         caps.setDocumentHighlightProvider(true);
+        caps.setCallHierarchyProvider(true);
         caps.setDocumentFormattingProvider(true);
 
         ServerInfo info = new ServerInfo("mini-lsp", "2.0.0");
