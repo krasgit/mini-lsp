@@ -163,6 +163,9 @@ public final class CodeActionProvider {
                         typeMismatch(actions, node, current);
                 case IProblem.LocalVariableIsNeverUsed -> add(actions, removeUnusedVariable(node, current));
                 case IProblem.UnusedPrivateField -> unusedField(actions, node, current);
+                case IProblem.ShouldReturnValue -> add(actions, addReturnStatement(node, current));
+                case IProblem.NotVisibleMethod, IProblem.NotVisibleField, IProblem.NotVisibleType ->
+                        add(actions, makePublic(node, index, parser));
                 default -> {
                 }
             }
@@ -688,8 +691,130 @@ public final class CodeActionProvider {
         return null;
     }
 
-    private static void unusedField(Map<String, CodeAction> actions, ASTNode node, Analysis current) {
-        VariableDeclarationFragment fragment = enclosing(node, VariableDeclarationFragment.class);
+    /** A non-void method that can fall through needs a return; offer the default value. */
+    private static CodeAction addReturnStatement(ASTNode node, Analysis current) {
+        MethodDeclaration method = enclosing(node, MethodDeclaration.class);
+        if (method == null || method.getBody() == null) return null;
+        ITypeBinding returnType = method.resolveBinding() == null
+                ? null : method.resolveBinding().getReturnType();
+        if (returnType == null || returnType.getName().equals("void")) return null;
+
+        Block body = method.getBody();
+        int close = body.getStartPosition() + body.getLength() - 1;
+        if (close <= body.getStartPosition()) return null;
+        int insertAt = lineStart(current.text(), close);
+        String indent = indent(current.text(), method.getStartPosition()) + "  ";
+        TextEdit edit = new TextEdit(range(current, insertAt, insertAt),
+                indent + "return " + defaultValue(returnType) + ";\n");
+        return action("Add return statement", current.path(), List.of(edit));
+    }
+
+    /** Widen a private/hidden member so the reported access compiles. */
+    private static CodeAction makePublic(ASTNode node, SourceIndex index,
+                                         Function<Path, Analysis> parser) {
+        SimpleName name = AstUtil.nameNode(node);
+        if (name == null) return null;
+
+        IBinding binding = AstUtil.binding(node);
+        ITypeBinding declaring = null;
+        String member = name.getIdentifier();
+        boolean method = false;
+        if (binding instanceof IMethodBinding methodBinding) {
+            declaring = methodBinding.getDeclaringClass();
+            member = methodBinding.getName();
+            method = true;
+        } else if (binding instanceof IVariableBinding variable) {
+            declaring = variable.getDeclaringClass();
+            member = variable.getName();
+        } else if (binding instanceof ITypeBinding type) {
+            declaring = type;
+        }
+        if (declaring == null) {
+            // Unresolved binding: infer the receiver type from the access shape.
+            ASTNode parent = name.getParent();
+            if (parent instanceof MethodInvocation invocation && invocation.getName() == name) {
+                method = true;
+                declaring = invocation.getExpression() == null
+                        ? AstUtil.enclosingType(invocation)
+                        : invocation.getExpression().resolveTypeBinding();
+            } else if (parent instanceof FieldAccess access) {
+                declaring = access.getExpression() == null
+                        ? AstUtil.enclosingType(access)
+                        : access.getExpression().resolveTypeBinding();
+            } else if (parent instanceof QualifiedName qualified) {
+                declaring = qualified.getQualifier().resolveTypeBinding();
+            }
+        }
+        if (declaring == null || declaring.isPrimitive() || declaring.isArray()) return null;
+
+        Target target = target(declaring, index, parser);
+        if (target == null) return null;
+
+        ASTNode declaration;
+        if (binding instanceof ITypeBinding) {
+            declaration = target.declaration();
+        } else {
+            declaration = method
+                    ? findMethodDeclaration(target.declaration(), member)
+                    : findFieldDeclaration(target.declaration(), member);
+        }
+        if (declaration == null) return null;
+        return widenVisibility(declaration, member, target.analysis());
+    }
+
+    private static CodeAction widenVisibility(ASTNode declaration, String name, Analysis analysis) {
+        List<?> modifiers;
+        if (declaration instanceof MethodDeclaration method) {
+            modifiers = method.modifiers();
+        } else if (declaration instanceof FieldDeclaration field) {
+            modifiers = field.modifiers();
+        } else if (declaration instanceof AbstractTypeDeclaration type) {
+            modifiers = type.modifiers();
+        } else {
+            return null;
+        }
+
+        int insertAt = declaration.getStartPosition();
+        for (Object item : modifiers) {
+            if (!(item instanceof org.eclipse.jdt.core.dom.Modifier modifier)) continue;
+            if (modifier.isPublic() || modifier.isProtected()) return null;
+            if (modifier.isPrivate()) {
+                int start = modifier.getStartPosition();
+                TextEdit edit = new TextEdit(range(analysis, start, start + modifier.getLength()), "public");
+                return action("Make '" + name + "' public", analysis.path(), List.of(edit));
+            }
+            insertAt = Math.max(insertAt, modifier.getStartPosition() + modifier.getLength());
+        }
+        if (insertAt < 0) return null;
+        String prefix = insertAt == declaration.getStartPosition() ? "public " : " public";
+        TextEdit edit = new TextEdit(range(analysis, insertAt, insertAt), prefix);
+        return action("Make '" + name + "' public", analysis.path(), List.of(edit));
+    }
+
+    private static MethodDeclaration findMethodDeclaration(AbstractTypeDeclaration type, String name) {
+        for (Object item : type.bodyDeclarations()) {
+            if (item instanceof MethodDeclaration method
+                    && method.getName().getIdentifier().equals(name)) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    private static FieldDeclaration findFieldDeclaration(AbstractTypeDeclaration type, String name) {
+        for (Object item : type.bodyDeclarations()) {
+            if (!(item instanceof FieldDeclaration field)) continue;
+            for (Object fragment : field.fragments()) {
+                if (fragment instanceof VariableDeclarationFragment declaration
+                        && declaration.getName().getIdentifier().equals(name)) {
+                    return field;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void unusedField(Map<String, CodeAction> actions, ASTNode node, Analysis current) {        VariableDeclarationFragment fragment = enclosing(node, VariableDeclarationFragment.class);
         if (fragment == null || !(fragment.getParent() instanceof FieldDeclaration field)) return;
         String name = fragment.getName().getIdentifier();
 
