@@ -24,11 +24,14 @@ public final class SourceIndex {
             "build", "node_modules", "third-party");
 
     private final Map<String, TypeLocation> types;
+    private final Map<String, List<TypeLocation>> allTypes;
     private final List<Path> files;
     private final Path corelib;
 
-    private SourceIndex(Map<String, TypeLocation> types, List<Path> files, Path corelib) {
+    private SourceIndex(Map<String, TypeLocation> types, Map<String, List<TypeLocation>> allTypes,
+                        List<Path> files, Path corelib) {
         this.types = types;
+        this.allTypes = allTypes;
         this.files = files;
         this.corelib = corelib == null ? null : corelib.toAbsolutePath().normalize();
     }
@@ -39,6 +42,7 @@ public final class SourceIndex {
         for (Path root : roots) collect(root, files);
 
         Map<String, TypeLocation> types = new LinkedHashMap<>();
+        Map<String, List<TypeLocation>> allTypes = new LinkedHashMap<>();
         for (Path file : files) {
             String text;
             try {
@@ -52,11 +56,11 @@ public final class SourceIndex {
                     : unit.getPackage().getName().getFullyQualifiedName();
             for (Object item : unit.types()) {
                 if (item instanceof AbstractTypeDeclaration declaration) {
-                    addTypes(file, unit, pkg, declaration, types);
+                    addTypes(file, unit, pkg, declaration, types, allTypes);
                 }
             }
         }
-        return new SourceIndex(Map.copyOf(types), List.copyOf(files), corelib);
+        return new SourceIndex(Map.copyOf(types), Map.copyOf(allTypes), List.copyOf(files), corelib);
     }
 
     /** True when the file lives under the read-only corelib root. */
@@ -68,10 +72,48 @@ public final class SourceIndex {
         if (qualifiedName == null) return null;
         TypeLocation location = types.get(qualifiedName);
         if (location != null) return location;
-        String erased = qualifiedName;
-        int generic = erased.indexOf('<');
-        if (generic >= 0) erased = erased.substring(0, generic);
+        String erased = erased(qualifiedName);
         return types.get(erased);
+    }
+
+    /**
+     * Resolve a type, preferring the declaration closest to {@code context}.
+     * Workspaces often hold several source roots with same-named types (test
+     * fixtures, examples); a definition from one root should not jump into
+     * another one.
+     */
+    public TypeLocation type(String qualifiedName, Path context) {
+        TypeLocation fallback = type(qualifiedName);
+        if (qualifiedName == null || context == null) return fallback;
+        List<TypeLocation> candidates = allTypes.get(erased(qualifiedName));
+        if (candidates == null || candidates.size() < 2) return fallback;
+
+        Path from = context.toAbsolutePath().normalize();
+        TypeLocation best = fallback;
+        int bestScore = -1;
+        for (TypeLocation candidate : candidates) {
+            int score = commonDirectories(from, candidate.path().toAbsolutePath().normalize());
+            if (score > bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static String erased(String qualifiedName) {
+        int generic = qualifiedName.indexOf('<');
+        return generic < 0 ? qualifiedName : qualifiedName.substring(0, generic);
+    }
+
+    private static int commonDirectories(Path left, Path right) {
+        int shared = 0;
+        int depth = Math.min(left.getNameCount(), right.getNameCount());
+        for (int i = 0; i < depth; i++) {
+            if (!left.getName(i).equals(right.getName(i))) break;
+            shared++;
+        }
+        return shared;
     }
 
     public List<TypeLocation> typesBySimpleName(String simpleName) {
@@ -131,18 +173,22 @@ public final class SourceIndex {
     }
 
     private static void addTypes(Path file, CompilationUnit unit, String prefix,
-                                 AbstractTypeDeclaration declaration, Map<String, TypeLocation> types) {
+                                 AbstractTypeDeclaration declaration,
+                                 Map<String, TypeLocation> types,
+                                 Map<String, List<TypeLocation>> allTypes) {
         String simple = declaration.getName().getIdentifier();
         String qualified = prefix == null || prefix.isBlank() ? simple : prefix + "." + simple;
         int start = declaration.getName().getStartPosition();
         int end = start + declaration.getName().getLength();
-        types.putIfAbsent(qualified, new TypeLocation(
+        TypeLocation location = new TypeLocation(
                 qualified, file, start, end,
                 unit.getLineNumber(start) - 1, unit.getColumnNumber(start),
-                unit.getLineNumber(end) - 1, unit.getColumnNumber(end)));
+                unit.getLineNumber(end) - 1, unit.getColumnNumber(end));
+        types.putIfAbsent(qualified, location);
+        allTypes.computeIfAbsent(qualified, (key) -> new java.util.ArrayList<>()).add(location);
         for (Object item : declaration.bodyDeclarations()) {
             if (item instanceof AbstractTypeDeclaration child) {
-                addTypes(file, unit, qualified, child, types);
+                addTypes(file, unit, qualified, child, types, allTypes);
             }
         }
     }

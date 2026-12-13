@@ -104,7 +104,7 @@ public final class Navigator {
         if (binding == null) return null;
 
         if (binding instanceof ITypeBinding type) {
-            SourceIndex.TypeLocation location = index.type(AstUtil.qualifiedTypeName(type));
+            SourceIndex.TypeLocation location = index.type(AstUtil.qualifiedTypeName(type), current.path());
             if (location != null) return location(location);
             return find(current, binding);
         }
@@ -112,7 +112,7 @@ public final class Navigator {
         Analysis target = current;
         ITypeBinding declaring = declaringType(binding);
         if (declaring != null && !(binding instanceof IVariableBinding variable && !variable.isField())) {
-            SourceIndex.TypeLocation location = index.type(AstUtil.qualifiedTypeName(declaring));
+            SourceIndex.TypeLocation location = index.type(AstUtil.qualifiedTypeName(declaring), current.path());
             if (location != null && !location.path().equals(current.path())) {
                 Analysis parsed = parser.apply(location.path());
                 if (parsed != null) target = parsed;

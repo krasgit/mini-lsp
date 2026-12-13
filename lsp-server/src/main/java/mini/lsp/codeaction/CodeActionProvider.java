@@ -150,11 +150,11 @@ public final class CodeActionProvider {
             ASTNode node = nodeAt(unit, text, diagnostic.getRange());
             if (node == null && code != IProblem.UnusedImport) continue;
             switch (code) {
-                case IProblem.UndefinedMethod -> add(actions, missingMethod(node, index, parser));
+                case IProblem.UndefinedMethod -> add(actions, missingMethod(node, index, parser, current.path()));
                 case IProblem.UndefinedConstructor, IProblem.UndefinedConstructorInDefaultConstructor,
                      IProblem.UndefinedConstructorInImplicitConstructorCall ->
-                        add(actions, missingConstructor(node, index, parser));
-                case IProblem.UndefinedField -> add(actions, missingField(node, index, parser));
+                        add(actions, missingConstructor(node, index, parser, current.path()));
+                case IProblem.UndefinedField -> add(actions, missingField(node, index, parser, current.path()));
                 case IProblem.UndefinedName, IProblem.UnresolvedVariable -> unresolvedName(
                         actions, node, code, diagnostic.getMessage(), current, index, parser);
                 case IProblem.UndefinedType -> undefinedType(actions, node, current, index, parser);
@@ -165,14 +165,14 @@ public final class CodeActionProvider {
                 case IProblem.UnusedPrivateField -> unusedField(actions, node, current);
                 case IProblem.ShouldReturnValue -> add(actions, addReturnStatement(node, current));
                 case IProblem.NotVisibleMethod, IProblem.NotVisibleField, IProblem.NotVisibleType ->
-                        add(actions, makePublic(node, index, parser));
+                        add(actions, makePublic(node, index, parser, current));
                 default -> {
                 }
             }
         }
 
         if (actions.isEmpty()) {
-            fallbackMissingMethods(actions, unit, text, requested, index, parser);
+            fallbackMissingMethods(actions, unit, text, requested, index, parser, current.path());
         }
         return new ArrayList<>(actions.values());
     }
@@ -234,7 +234,7 @@ public final class CodeActionProvider {
 
     private static void fallbackMissingMethods(Map<String, CodeAction> actions, CompilationUnit unit,
                                                String text, Range requested, SourceIndex index,
-                                               Function<Path, Analysis> parser) {
+                                               Function<Path, Analysis> parser, Path context) {
         int start = AstUtil.offset(unit, requested.getStart(), text.length());
         int requestedEnd = AstUtil.offset(unit, requested.getEnd(), text.length());
         final int from = start;
@@ -253,14 +253,14 @@ public final class CodeActionProvider {
                     int end = start + invocation.getLength();
                     if (end < from || start > to) return true;
                 }
-                add(actions, missingMethod(invocation, index, parser));
+                add(actions, missingMethod(invocation, index, parser, context));
                 return true;
             }
         });
     }
 
     private static CodeAction missingMethod(ASTNode node, SourceIndex index,
-                                            Function<Path, Analysis> parser) {
+                                            Function<Path, Analysis> parser, Path context) {
         MethodInvocation invocation = enclosing(node, MethodInvocation.class);
         if (invocation == null || invocation.resolveMethodBinding() != null) return null;
 
@@ -269,7 +269,7 @@ public final class CodeActionProvider {
                 : invocation.getExpression().resolveTypeBinding();
         if (receiver == null || receiver.isPrimitive() || receiver.isArray()) return null;
 
-        Target target = target(receiver, index, parser);
+        Target target = target(receiver, index, parser, context);
         if (target == null) return null;
 
         CodeAction accessor = accessor(invocation, target, receiver);
@@ -352,14 +352,14 @@ public final class CodeActionProvider {
     }
 
     private static CodeAction missingConstructor(ASTNode node, SourceIndex index,
-                                                 Function<Path, Analysis> parser) {
+                                                 Function<Path, Analysis> parser, Path context) {
         ClassInstanceCreation creation = enclosing(node, ClassInstanceCreation.class);
         if (creation == null) return null;
         ITypeBinding receiver = creation.getType().resolveBinding();
         if (receiver == null || receiver.isPrimitive() || receiver.isArray()) return null;
 
         if (receiver.isEnum() || receiver.isRecord()) return null;
-        Target target = target(receiver, index, parser);
+        Target target = target(receiver, index, parser, context);
         if (target == null || declarationIsInterface(target.declaration())) return null;
 
         String simpleType = AstUtil.simpleName(receiver);
@@ -384,7 +384,7 @@ public final class CodeActionProvider {
     }
 
     private static CodeAction missingField(ASTNode node, SourceIndex index,
-                                           Function<Path, Analysis> parser) {
+                                           Function<Path, Analysis> parser, Path context) {
         FieldAccess access = enclosing(node, FieldAccess.class);
         SimpleName name = null;
         ITypeBinding receiver = null;
@@ -404,7 +404,7 @@ public final class CodeActionProvider {
         if (receiver == null) receiver = AstUtil.enclosingType(node);
         if (receiver == null || receiver.isPrimitive() || receiver.isArray()) return null;
 
-        Target target = target(receiver, index, parser);
+        Target target = target(receiver, index, parser, context);
         if (target == null || declarationIsInterface(target.declaration())) return null;
 
         ITypeBinding type = expectedType(outerExpression(name));
@@ -471,7 +471,7 @@ public final class CodeActionProvider {
 
         ITypeBinding enclosingType = AstUtil.enclosingType(name);
         if (enclosingType != null && !enclosingType.isInterface() && !enclosingType.isAnnotation()) {
-            Target target = target(enclosingType, index, parser);
+            Target target = target(enclosingType, index, parser, current.path());
             if (target != null && !declarationIsInterface(target.declaration())) {
                 String memberIndent = indent(target.analysis().text(),
                         target.declaration().getStartPosition()) + "  ";
@@ -711,7 +711,7 @@ public final class CodeActionProvider {
 
     /** Widen a private/hidden member so the reported access compiles. */
     private static CodeAction makePublic(ASTNode node, SourceIndex index,
-                                         Function<Path, Analysis> parser) {
+                                         Function<Path, Analysis> parser, Analysis current) {
         SimpleName name = AstUtil.nameNode(node);
         if (name == null) return null;
 
@@ -747,7 +747,7 @@ public final class CodeActionProvider {
         }
         if (declaring == null || declaring.isPrimitive() || declaring.isArray()) return null;
 
-        Target target = target(declaring, index, parser);
+        Target target = target(declaring, index, parser, current.path());
         if (target == null) return null;
 
         ASTNode declaration;
@@ -901,10 +901,10 @@ public final class CodeActionProvider {
     }
 
     private static Target target(ITypeBinding receiver, SourceIndex index,
-                                 Function<Path, Analysis> parser) {
+                                 Function<Path, Analysis> parser, Path context) {
         if (receiver == null) return null;
         String qualifiedType = AstUtil.qualifiedTypeName(receiver);
-        SourceIndex.TypeLocation location = index.type(qualifiedType);
+        SourceIndex.TypeLocation location = index.type(qualifiedType, context);
         if (location == null) return null;
         Analysis target = parser.apply(location.path());
         if (target == null) return null;
