@@ -82,6 +82,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setWorkspaceSymbolProvider(true);
         caps.setDocumentHighlightProvider(true);
         caps.setCallHierarchyProvider(true);
+        caps.setTypeHierarchyProvider(true);
         caps.setDocumentFormattingProvider(true);
         caps.setCodeLensProvider(new CodeLensOptions(false));
         caps.setInlayHintProvider(true);

@@ -48,6 +48,10 @@ import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
+import org.eclipse.lsp4j.TypeHierarchyItem;
+import org.eclipse.lsp4j.TypeHierarchyPrepareParams;
+import org.eclipse.lsp4j.TypeHierarchySubtypesParams;
+import org.eclipse.lsp4j.TypeHierarchySupertypesParams;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.jsonrpc.messages.Either3;
@@ -167,6 +171,40 @@ final class LspTextDocumentService implements TextDocumentService {
             return CompletableFuture.completedFuture(workspace.outgoingCalls(params.getItem()));
         } catch (Throwable error) {
             server.error("outgoing calls failed", error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<TypeHierarchyItem>> prepareTypeHierarchy(TypeHierarchyPrepareParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(
+                    workspace.prepareTypeHierarchy(uri, params.getPosition()));
+        } catch (Throwable error) {
+            server.error("prepare type hierarchy failed for " + uri, error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySupertypes(
+            TypeHierarchySupertypesParams params) {
+        try {
+            return CompletableFuture.completedFuture(workspace.supertypes(params.getItem()));
+        } catch (Throwable error) {
+            server.error("supertypes failed", error);
+            return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySubtypes(
+            TypeHierarchySubtypesParams params) {
+        try {
+            return CompletableFuture.completedFuture(workspace.subtypes(params.getItem()));
+        } catch (Throwable error) {
+            server.error("subtypes failed", error);
             return CompletableFuture.completedFuture(List.of());
         }
     }

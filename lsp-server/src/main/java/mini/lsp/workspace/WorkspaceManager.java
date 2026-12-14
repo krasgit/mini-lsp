@@ -26,6 +26,7 @@ import mini.lsp.hover.HoverProvider;
 import mini.lsp.hints.InlayHintProvider;
 import mini.lsp.lens.CodeLensProvider;
 import mini.lsp.navigation.CallHierarchy;
+import mini.lsp.navigation.TypeHierarchy;
 import mini.lsp.navigation.Navigator;
 import mini.lsp.signature.SignatureHelpProvider;
 import mini.lsp.symbols.DocumentSymbols;
@@ -55,6 +56,7 @@ import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.SemanticTokens;
 import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.SymbolInformation;
+import org.eclipse.lsp4j.TypeHierarchyItem;
 import org.eclipse.lsp4j.SymbolKind;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.WorkspaceEdit;
@@ -173,6 +175,20 @@ public final class WorkspaceManager {
 
     public synchronized List<CallHierarchyOutgoingCall> outgoingCalls(CallHierarchyItem item) {
         return CallHierarchy.outgoing(index(), item, this::analysisFor);
+    }
+
+    public synchronized List<TypeHierarchyItem> prepareTypeHierarchy(String uri, Position position) {
+        Analysis analysis = analysis(uri);
+        return analysis == null ? List.of()
+                : TypeHierarchy.prepare(analysis, position, index(), this::analysisFor);
+    }
+
+    public synchronized List<TypeHierarchyItem> supertypes(TypeHierarchyItem item) {
+        return TypeHierarchy.supertypes(item, index(), this::analysisFor);
+    }
+
+    public synchronized List<TypeHierarchyItem> subtypes(TypeHierarchyItem item) {
+        return TypeHierarchy.subtypes(item, index(), this::analysisFor);
     }
 
     public synchronized List<TextEdit> formatting(String uri, int tabSize, boolean insertSpaces) {
