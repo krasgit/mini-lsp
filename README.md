@@ -19,6 +19,8 @@ Language server за Java кода в [Rio IDE](https://github.com/krasgit/mini-
 - **Definition** — `textDocument/definition` за типове, методи, полета и
   локални променливи. При едноименни типове в няколко source root-а се избира
   декларацията, най-близка до отворения файл.
+- **Implementation** — `textDocument/implementation` за типове и методи;
+  връща директните имплементации/override-и в индексираните файлове.
 - **References** — всички употреби на символ, включително в неотворени файлове.
 - **Rename** — `textDocument/prepareRename` + `textDocument/rename` с
   `WorkspaceEdit` върху всички засегнати файлове.

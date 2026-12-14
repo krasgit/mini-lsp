@@ -153,6 +153,12 @@ public final class WorkspaceManager {
         return Navigator.references(analysis, index(), position, includeDeclaration, this::analysisFor);
     }
 
+    public synchronized List<Location> implementation(String uri, Position position) {
+        Analysis analysis = analysis(uri);
+        if (analysis == null) return List.of();
+        return Navigator.implementation(analysis, index(), position, this::analysisFor);
+    }
+
     public synchronized Hover hover(String uri, Position position) {
         Analysis analysis = analysis(uri);
         return analysis == null ? null : HoverProvider.hover(analysis, position);

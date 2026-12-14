@@ -71,6 +71,7 @@ public final class LspServer implements LanguageServer, LanguageClientAware {
         caps.setTextDocumentSync(sync);
         caps.setPositionEncoding("utf-16");
         caps.setDefinitionProvider(true);
+        caps.setImplementationProvider(true);
         caps.setReferencesProvider(true);
         caps.setHoverProvider(true);
         caps.setDocumentSymbolProvider(true);

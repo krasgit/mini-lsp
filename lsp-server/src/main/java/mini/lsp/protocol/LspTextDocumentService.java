@@ -33,6 +33,7 @@ import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.HoverParams;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.InlayHintParams;
+import org.eclipse.lsp4j.ImplementationParams;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.LocationLink;
 import org.eclipse.lsp4j.PrepareRenameDefaultBehavior;
@@ -206,6 +207,19 @@ final class LspTextDocumentService implements TextDocumentService {
         } catch (Throwable error) {
             server.error("subtypes failed", error);
             return CompletableFuture.completedFuture(List.of());
+        }
+    }
+
+    @Override
+    public CompletableFuture<Either<List<? extends Location>, List<? extends LocationLink>>> implementation(
+            ImplementationParams params) {
+        String uri = params.getTextDocument().getUri();
+        try {
+            return CompletableFuture.completedFuture(
+                    Either.forLeft(workspace.implementation(uri, params.getPosition())));
+        } catch (Throwable error) {
+            server.error("implementation failed for " + uri, error);
+            return CompletableFuture.completedFuture(Either.forLeft(List.of()));
         }
     }
 
