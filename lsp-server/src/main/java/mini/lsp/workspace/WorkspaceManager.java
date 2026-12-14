@@ -94,17 +94,23 @@ public final class WorkspaceManager {
     }
 
     public synchronized void open(String uri, String text) {
-        documents.put(uri, new Document(uri(uri), text));
+        Document doc = new Document(uri(uri), text);
+        documents.put(uri, doc);
+        ensureSourceRootFor(doc);
         invalidate();
     }
 
     public synchronized void change(String uri, String text) {
         Document d = documents.get(uri);
+        Document doc;
         if (d == null) {
-            documents.put(uri, new Document(uri(uri), text));
+            doc = new Document(uri(uri), text);
+            documents.put(uri, doc);
         } else {
-            documents.put(uri, new Document(d.path(), text));
+            doc = new Document(d.path(), text);
+            documents.put(uri, doc);
         }
+        ensureSourceRootFor(doc);
         invalidate();
     }
 
@@ -120,8 +126,15 @@ public final class WorkspaceManager {
 
     public List<Diagnostic> diagnostics(String uri) {
         Document document;
+        Path core;
+        List<Path> sp;
+        List<Path> cp;
         synchronized (this) {
             document = documents.get(uri);
+            if (document != null) ensureSourceRootFor(document);
+            core = corelib;
+            sp = sourcepath;
+            cp = classpath;
         }
         if (document == null || document.path() == null
                 || !document.path().toString().endsWith(".java")) {
@@ -131,7 +144,7 @@ public final class WorkspaceManager {
         // block typing or completion on the LSP message loop.
         String source = document.text();
         try {
-            ASTParser parser = JdtEnvironment.parser(corelib, sourcepath, classpath,
+            ASTParser parser = JdtEnvironment.parser(core, sp, cp,
                     document.path().toString());
             parser.setSource(source.toCharArray());
             CompilationUnit unit = (CompilationUnit) parser.createAST(null);
@@ -523,6 +536,82 @@ public final class WorkspaceManager {
 
     private static void add(Collection<Path> roots, Path path) {
         if (Files.isDirectory(path)) roots.add(path.toAbsolutePath().normalize());
+    }
+
+    /**
+     * Ensure a Java file's source root is on the sourcepath. This covers files opened
+     * outside the configured workspace root (or nested deeper than discovery scans).
+     * The inferred root is derived from the package declaration when possible.
+     */
+    private synchronized void ensureSourceRootFor(Document document) {
+        if (document == null || document.path() == null) return;
+        Path file = document.path().toAbsolutePath().normalize();
+        if (!file.toString().endsWith(".java") || !Files.isRegularFile(file)) return;
+        Path inferred = inferSourceRoot(file, document.text());
+        if (inferred == null) return;
+        boolean has = false;
+        for (Path p : sourcepath) {
+            if (p.equals(inferred)) { has = true; break; }
+        }
+        boolean added = false;
+        if (!has) {
+            List<Path> next = new ArrayList<>(sourcepath);
+            next.add(inferred);
+            sourcepath = List.copyOf(next);
+            added = true;
+        }
+        // Keep symbol index aware of dynamically added roots.
+        if (added || indexFuture == null) {
+            Path core = this.corelib;
+            List<Path> roots = this.sourcepath;
+            this.indexFuture = CompletableFuture.supplyAsync(() -> SourceIndex.build(core, roots));
+        }
+    }
+
+    static Path inferSourceRoot(Path file, String source) {
+        Path abs = file.toAbsolutePath().normalize();
+        Path parent = abs.getParent();
+        if (parent == null) return null;
+        String pkg = packageName(source);
+        if (pkg != null && !pkg.isBlank()) {
+            Path rel = Path.of(pkg.replace('.', '/'));
+            // parent should end with package path; source root is prefix before it
+            if (parent.endsWith(rel)) {
+                int nameCount = parent.getNameCount();
+                int relCount = rel.getNameCount();
+                if (nameCount >= relCount) {
+                    Path root = parent.getRoot();
+                    Path prefix = root == null ? Path.of("") : root;
+                    for (int i = 0; i < nameCount - relCount; i++) {
+                        prefix = prefix.resolve(parent.getName(i).toString());
+                    }
+                    prefix = prefix.normalize();
+                    if (Files.isDirectory(prefix)) return prefix;
+                }
+            }
+        }
+        // Fallbacks: common src layouts or the file's directory.
+        Path cur = parent;
+        while (cur != null) {
+            String name = cur.getFileName() == null ? "" : cur.getFileName().toString();
+            if ("src".equals(name) || "java".equals(name)) return cur;
+            if (Files.isRegularFile(cur.resolve("module.xml"))) {
+                Path src = cur.resolve("src");
+                if (Files.isDirectory(src) && abs.startsWith(src)) return src;
+                return parent;
+            }
+            cur = cur.getParent();
+        }
+        return parent;
+    }
+
+    private static String packageName(String source) {
+        if (source == null) return null;
+        // cheap parse: look for a top-level package declaration before class/interface/enum
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*;")
+                .matcher(source);
+        return m.find() ? m.group(1) : null;
     }
 
     private record Document(Path path, String text) {
